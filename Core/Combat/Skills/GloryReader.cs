@@ -74,15 +74,26 @@ namespace CombatAgent.Core.Combat.Skills
             return false;
         }
 
-        // The set to swap to before casting: the other set, when the equipped set's copy lacks
-        // glory and the other one has enough. 0 = no swap (ready here, not a glory skill, or
-        // neither set ready). Both ready keeps the equipped set.
+        // The set a set-less condition (GloryReady(n), Glory(n), ...) reads: the equipped set when
+        // it has a copy, otherwise the set of the only copy (the game swaps to it on the press).
+        public static int DefaultSet(Entity player, string name)
+        {
+            int active = ActiveSet(player);
+            var infos = Read(player, name);
+            if (infos.Count == 1 && infos[0].Set != active) return infos[0].Set;
+            return active;
+        }
+
+        // The set to swap to (X) before casting. Only for a skill on both weapon sets, when the
+        // equipped set's copy lacks glory and the other one has enough. 0 = no swap: ready here,
+        // not a glory skill, neither set ready, or the skill is on one set only (the game swaps
+        // by itself when that skill is pressed). Both ready keeps the equipped set.
         public static int SwapTargetSet(Entity player, string name)
         {
             int active = ActiveSet(player);
             if (active == 0) return 0;
             var infos = Read(player, name);
-            if (infos.Count == 0) return 0;
+            if (infos.Count < 2) return 0;
             bool hereReady = false, otherReady = false;
             foreach (var i in infos)
             {

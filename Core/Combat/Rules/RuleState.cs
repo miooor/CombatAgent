@@ -1007,9 +1007,11 @@ namespace CombatAgent.Core.Combat.Rules
         // ---- Glory (Eclipse, War Banner, ...) ----
         // Each weapon set has its own copy of a glory skill with its own glory. Sets are numbered
         // as in game: 1 and 2. The skill bar casts the equipped set's copy. A glory skill is only
-        // picked when some copy is ready (the rule engine checks that by itself), and with Glory
-        // Weapon Swap on the routine swaps to the ready set before casting.
-        //   GloryReady("EclipsePlayer")            equipped set's copy is ready
+        // picked when some copy is ready (the rule engine checks that by itself). A skill on one
+        // set only is just pressed (the game swaps by itself); for a skill on both sets, Glory
+        // Weapon Swap swaps (X) to the ready set before casting. Without a set, the conditions
+        // read the equipped set's copy, or the only copy when the equipped set has none.
+        //   GloryReady("EclipsePlayer")            equipped set's copy (or the only copy) is ready
         //   GloryReadyAnySet("EclipsePlayer")      either set (a swap may come first)
         //   Glory("WarBannerPlayer", 2) >= 40      set 2's glory
         //   GloryPct("EclipsePlayer") >= 50        equipped set's glory as % of its maximum
@@ -1017,21 +1019,24 @@ namespace CombatAgent.Core.Combat.Rules
         // Equipped weapon set, 1 or 2 (0 when unreadable).
         public int ActiveWeaponSet => global::CombatAgent.Core.Combat.Skills.GloryReader.ActiveSet(_ctx.Player);
 
-        public double Glory(string name) => Glory(name, ActiveWeaponSet);
+        private int GloryDefaultSet(string name) =>
+            global::CombatAgent.Core.Combat.Skills.GloryReader.DefaultSet(_ctx.Player, name);
+
+        public double Glory(string name) => Glory(name, GloryDefaultSet(name));
         public double Glory(string name, int set) =>
             global::CombatAgent.Core.Combat.Skills.GloryReader.TryGet(_ctx.Player, name, set, out var i) ? i.Glory : 0;
 
         // Glory needed to cast, after modifiers (VirtualAmountOfGloryRequired). 0 for a non-glory skill.
-        public int GloryRequired(string name) => GloryRequired(name, ActiveWeaponSet);
+        public int GloryRequired(string name) => GloryRequired(name, GloryDefaultSet(name));
         public int GloryRequired(string name, int set) =>
             global::CombatAgent.Core.Combat.Skills.GloryReader.TryGet(_ctx.Player, name, set, out var i) ? i.Required : 0;
 
-        public double GloryPct(string name) => GloryPct(name, ActiveWeaponSet);
+        public double GloryPct(string name) => GloryPct(name, GloryDefaultSet(name));
         public double GloryPct(string name, int set) =>
             global::CombatAgent.Core.Combat.Skills.GloryReader.TryGet(_ctx.Player, name, set, out var i) && i.Max > 0
                 ? i.Glory * 100.0 / i.Max : 0;
 
-        public bool GloryReady(string name) => GloryReady(name, ActiveWeaponSet);
+        public bool GloryReady(string name) => GloryReady(name, GloryDefaultSet(name));
         public bool GloryReady(string name, int set) =>
             global::CombatAgent.Core.Combat.Skills.GloryReader.TryGet(_ctx.Player, name, set, out var i) && i.Ready;
 
@@ -1040,7 +1045,7 @@ namespace CombatAgent.Core.Combat.Rules
         // ExileApi's GlorySkillInfo.DecaysIn for the skill's copy, as reported (unit unverified;
         // the recorder's glory notes print it next to the glory). -1 when the set has no copy.
         //   GloryReady("EclipsePlayer") && GloryDecaysIn("EclipsePlayer") < 2
-        public double GloryDecaysIn(string name) => GloryDecaysIn(name, ActiveWeaponSet);
+        public double GloryDecaysIn(string name) => GloryDecaysIn(name, GloryDefaultSet(name));
         public double GloryDecaysIn(string name, int set) =>
             global::CombatAgent.Core.Combat.Skills.GloryReader.TryGet(_ctx.Player, name, set, out var i) ? i.DecaysIn : -1;
 

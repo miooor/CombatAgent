@@ -258,14 +258,16 @@ namespace CombatAgent.Core.Combat.Rules
         }
 
         // Glory skills: ExileApi's CanBeUsed ignores glory. Usable when the equipped set's copy has
-        // enough, or (Glory Weapon Swap on) the other set's copy does - the routine swaps first.
+        // enough; when the skill is on one set only and that copy has enough (the game swaps by
+        // itself on the press); or, for a skill on both sets with Glory Weapon Swap on, when the
+        // other set's copy has enough - the routine swaps first.
         private bool GloryUsable(string name)
         {
             var infos = GloryReader.Read(_player, name);
             if (infos.Count == 0) return true;
             int active = GloryReader.ActiveSet(_player);
             foreach (var i in infos)
-                if (i.Ready && (active == 0 || i.Set == active)) return true;
+                if (i.Ready && (active == 0 || i.Set == active || infos.Count == 1)) return true;
             bool swapOn = CombatAgent.Instance?.Settings?.Combat?.GloryWeaponSwap?.Value == true;
             return swapOn && System.Environment.TickCount64 >= GloryReader.SwapBlockedUntilMs
                    && GloryReader.SwapTargetSet(_player, name) != 0;
