@@ -125,7 +125,7 @@
           "Enabled": true,
           "Priority": 50,
           "SkillName": "EtherealKnivesPlayer",
-          "Condition": "TargetDistance <= 65 && (TargetIsElite || MonstersNearTarget(20) > 2)",
+          "Condition": "!HasBuff(\"stealth\") && TargetDistance <= 65 && (TargetIsElite || MonstersNearTarget(20) > 2)",
           "TargetMode": "LogicalTarget",
           "AppliesTo": "All",
           "TargetWeightBonus": 0.0,
