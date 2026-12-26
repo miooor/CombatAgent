@@ -99,6 +99,7 @@ namespace CombatAgent.Core.Combat
             {
                 if (evt.IsActive)
                 {
+                    SkillHandler.RefreshIfBarChanged();
                     StateCoordinator.SetState(RoutineState.Active);
                     OnTickActive();
                 }

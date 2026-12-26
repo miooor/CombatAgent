@@ -16,6 +16,7 @@ namespace CombatAgent.Core.Combat.Skills
         private readonly GameController _gameController;
         private readonly KeyHandler _keyHandler;
         private readonly Dictionary<string, ActiveSkill> _skills = new();
+        private readonly Dictionary<string, ActiveSkill> _knownSkills = new();
 
         public SkillHandler(GameController gameController)
         {
@@ -38,8 +39,13 @@ namespace CombatAgent.Core.Combat.Skills
 
         // Highest list index whose shortcut still exists (Skill13 is the last usage).
         private const int MAX_RESOLVABLE_SLOT = MAX_SKILL_SLOTS - 1 - SLOT_SHORTCUT_OFFSET;
+        private const int BAR_WATCH_SLOTS = MAX_RESOLVABLE_SLOT + 1;
 
         private string _lastSlotMapSignature;
+        private readonly long[] _lastBarAddrs = new long[BAR_WATCH_SLOTS];
+        private readonly string[] _lastBarNames = new string[BAR_WATCH_SLOTS];
+        private int _lastBarCount = -1;
+        private bool _barSnapshotValid;
 
         // Rebuilds the skill table from the in-game skill bar.
         // Returns false and leaves the existing table untouched when the bar cannot be read
@@ -60,7 +66,7 @@ namespace CombatAgent.Core.Combat.Skills
                     return false;
                 }
 
-                var existingSkills = new Dictionary<string, ActiveSkill>();
+                var existingSkills = new Dictionary<string, ActiveSkill>(_knownSkills);
                 foreach (var skill in CombatAgent.Instance.Settings.Combat.Skills.Content)
                 {
                     if (!string.IsNullOrEmpty(skill?.Name))
@@ -77,6 +83,10 @@ namespace CombatAgent.Core.Combat.Skills
                     {
                         var skill = skillBar.Skills[i]?.Skill;
                         if (skill == null || skill.Address == 0)
+                            continue;
+
+                        // Keep the primary-bar slot if the same skill also appears on the secondary bar.
+                        if (resolved.ContainsKey(skill.Name))
                             continue;
 
                         if (!TryGetSlotKey(shortcutSettings, i, out var key, out var usage))
@@ -132,10 +142,33 @@ namespace CombatAgent.Core.Combat.Skills
                     return false;
                 }
 
+                // Built-in virtual DodgeRoll action (bound to Space by default) so JSON rules can
+                // animation-cancel winddowns (e.g. KillZoneEnd) without a skill bar slot.
+                if (!resolved.ContainsKey("DodgeRoll"))
+                {
+                    if (!existingSkills.TryGetValue("DodgeRoll", out var dodgeSkill))
+                    {
+                        dodgeSkill = new ActiveSkill
+                        {
+                            Name = "DodgeRoll",
+                            Key = new HotkeyNode(Keys.Space),
+                            Enabled = new ToggleNode(true),
+                            UseClick = new ToggleNode(true),
+                            ExtraDelay = new RangeNode<int>(0, 0, 5000)
+                        };
+                    }
+                    dodgeSkill.IsVirtual = true;
+                    resolved["DodgeRoll"] = dodgeSkill;
+                }
+
                 _skills.Clear();
                 foreach (var kvp in resolved)
+                {
                     _skills[kvp.Key] = kvp.Value;
+                    _knownSkills[kvp.Key] = kvp.Value;
+                }
 
+                UpdateBarSnapshot(skillBar.Skills);
                 SyncSettingsList(resolved);
                 LogSlotMap(slotMap);
                 if (logReason != null)
@@ -151,6 +184,62 @@ namespace CombatAgent.Core.Combat.Skills
                 }
                 return false;
             }
+        }
+
+        // Detects mid-combat bar mutations (e.g. PoE 2 crossbow shot slot flipping between
+        // bolt types) and refreshes _skills in place without losing per-skill user settings.
+        public void RefreshIfBarChanged()
+        {
+            if (!_barSnapshotValid) return;
+
+            try
+            {
+                var skills = _gameController?.IngameState?.IngameUi?.SkillBar?.Skills;
+                if (skills == null || skills.Count == 0) return;
+
+                var count = Math.Min(BAR_WATCH_SLOTS, skills.Count);
+                var changed = count != _lastBarCount;
+                if (!changed)
+                {
+                    for (var i = 0; i < count; i++)
+                    {
+                        var skill = skills[i]?.Skill;
+                        var addr = skill?.Address ?? 0;
+                        var name = addr != 0 ? skill.Name : null;
+                        if (addr != _lastBarAddrs[i] || !string.Equals(name, _lastBarNames[i], StringComparison.Ordinal))
+                        {
+                            changed = true;
+                            break;
+                        }
+                    }
+                }
+
+                if (changed)
+                    Initialize();
+            }
+            catch { }
+        }
+
+        private void UpdateBarSnapshot(IList<SkillElement> skills)
+        {
+            var count = Math.Min(BAR_WATCH_SLOTS, skills.Count);
+            _lastBarCount = count;
+            for (var i = 0; i < BAR_WATCH_SLOTS; i++)
+            {
+                if (i < count)
+                {
+                    var skill = skills[i]?.Skill;
+                    var addr = skill?.Address ?? 0;
+                    _lastBarAddrs[i] = addr;
+                    _lastBarNames[i] = addr != 0 ? skill.Name : null;
+                }
+                else
+                {
+                    _lastBarAddrs[i] = 0;
+                    _lastBarNames[i] = null;
+                }
+            }
+            _barSnapshotValid = true;
         }
 
         // Resolves the keybind for skill bar slot index i.

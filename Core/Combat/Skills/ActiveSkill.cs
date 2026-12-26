@@ -21,8 +21,9 @@ namespace CombatAgent.Core.Combat.Skills
         public HotkeyNode Key { get; set; } = new(Keys.None);
         public ToggleNode Enabled { get; set; } = new(false);
         [JsonIgnore]
-        public bool CanUse => Skill != null &&
-                             Skill.CanBeUsed &&
+        public bool IsVirtual { get; set; }
+        [JsonIgnore]
+        public bool CanUse => (IsVirtual || (Skill != null && Skill.CanBeUsed)) &&
                              Enabled;
         [JsonIgnore]
         public int Cooldown => 0;

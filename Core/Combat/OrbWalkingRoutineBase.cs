@@ -56,6 +56,7 @@ namespace CombatAgent.Core.Combat
 
             try
             {
+                SkillHandler.RefreshIfBarChanged();
                 var target = GetTarget();
 
                 if (target?.Entity?.Address != CurrentTarget?.Entity?.Address)

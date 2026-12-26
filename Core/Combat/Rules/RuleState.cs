@@ -223,6 +223,48 @@ namespace CombatAgent.Core.Combat.Rules
             }
         }
 
+        // Player life as a percentage 0-100 (100 when unreadable).
+        public double LifePercent
+        {
+            get
+            {
+                try
+                {
+                    return _ctx.Player != null && _ctx.Player.TryGetComponent<Life>(out var l)
+                        ? l.HPPercentage * 100.0 : 100.0;
+                }
+                catch { return 100.0; }
+            }
+        }
+
+        // Tracks recent player HP+ES drops so defensive/escape skills (e.g. Rending Dash) can
+        // trigger right after taking a hit. Ignores tiny <1% jitter/regen fluctuations.
+        private static int _lastPlayerEhp = -1;
+        private static long _lastDamageTakenMs;
+
+        public bool TookDamage(double windowMs)
+        {
+            try
+            {
+                if (_ctx.Player == null || !_ctx.Player.TryGetComponent<Life>(out var l)) return false;
+                int maxPool = l.MaxHP + l.MaxES;
+                int curPool = l.CurHP + l.CurES;
+                long now = System.Environment.TickCount64;
+
+                if (_lastPlayerEhp >= 0 && curPool < _lastPlayerEhp)
+                {
+                    int drop = _lastPlayerEhp - curPool;
+                    int threshold = System.Math.Max(10, maxPool / 100);
+                    if (drop >= threshold)
+                        _lastDamageTakenMs = now;
+                }
+                _lastPlayerEhp = curPool;
+
+                return _lastDamageTakenMs > 0 && (now - _lastDamageTakenMs) <= windowMs;
+            }
+            catch { return false; }
+        }
+
         // Grid distance from the player to the current target. Returns a large value rather
         // than 0 when there is no target, so "TargetDistance <= 25" cannot fire on nothing.
         public double TargetDistance
@@ -1075,6 +1117,24 @@ namespace CombatAgent.Core.Combat.Rules
                 if (!actor.Action.HasFlag(ActionFlags.UsingAbility)) return false;
                 var type = actor.CurrentAction?.ActionType.ToString();
                 return type != null && type.IndexOf(actionName, StringComparison.OrdinalIgnoreCase) >= 0;
+            }
+            catch { return false; }
+        }
+
+        // True when the player's current Actor.Animation or CurrentAction.ActionType contains animName
+        // (case-insensitive). Useful for matching winddown animations like "KillZoneEnd" even when
+        // ActionFlags.UsingAbility has already cleared.
+        public bool IsAnimation(string animName)
+        {
+            try
+            {
+                if (string.IsNullOrEmpty(animName)) return false;
+                var player = _ctx.Player;
+                if (player == null || !player.TryGetComponent<Actor>(out var actor)) return false;
+                var anim = actor.Animation.ToString();
+                if (anim != null && anim.IndexOf(animName, StringComparison.OrdinalIgnoreCase) >= 0) return true;
+                var type = actor.CurrentAction?.ActionType.ToString();
+                return type != null && type.IndexOf(animName, StringComparison.OrdinalIgnoreCase) >= 0;
             }
             catch { return false; }
         }

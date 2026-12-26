@@ -122,6 +122,12 @@ namespace CombatAgent.Routines.Generic
         // When the same skill wins two consecutive ticks, we skip ReleaseAllSkills()
         // so channeling skills are never interrupted by the tick cycle.
         private string _heldSkill;
+        // Watchdog for dropped holds: if we think a key is held down but the player is
+        // not using an ability for this long (e.g. another plugin clicked, or PoE 2 broke
+        // the hold on stun/dodge/UI flicker), release and re-press so the routine never
+        // wedges standing still.
+        private long _heldRepressIdleSinceMs;
+        private const long HELD_IDLE_REPRESS_MS = 350;
 
         // Channel animations that keep running for a moment after their key is released. Oil Barrage
         // is "ElectricSpit": the pulse in progress still fires, and it fires at wherever the cursor is
@@ -685,6 +691,33 @@ namespace CombatAgent.Routines.Generic
             // !RecentlyCast would drop out and let a lower-priority skill cut the channel.
             // Click-mode skills are re-pressed every tick, so each of those is a real cast.
             bool continuing = _heldSkill == skillName && !skill.UseClick;
+            if (continuing)
+            {
+                if (IsPlayerUsingAbility())
+                {
+                    _heldRepressIdleSinceMs = 0;
+                }
+                else
+                {
+                    long nowMs = Environment.TickCount64;
+                    if (_heldRepressIdleSinceMs == 0)
+                    {
+                        _heldRepressIdleSinceMs = nowMs;
+                    }
+                    else if (nowMs - _heldRepressIdleSinceMs >= HELD_IDLE_REPRESS_MS)
+                    {
+                        SkillHandler.ReleaseSkill(skillName);
+                        _heldSkill = null;
+                        _heldRepressIdleSinceMs = 0;
+                        continuing = false;
+                        recorder?.Event("held_repress", new { skill = skillName });
+                    }
+                }
+            }
+            else
+            {
+                _heldRepressIdleSinceMs = 0;
+            }
 
             CombatRenderer.LastSkillUsed = skillName;
             SkillMonitor.TrackUse(skill);
@@ -1319,6 +1352,7 @@ namespace CombatAgent.Routines.Generic
             _animationStarted = false;
             _heldSkill = null;
             _swapToSet = 0;
+            _heldRepressIdleSinceMs = 0;
             base.Stop();
         }
 
